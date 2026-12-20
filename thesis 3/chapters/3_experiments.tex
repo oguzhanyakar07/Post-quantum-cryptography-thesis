@@ -1,0 +1,858 @@
+\chapter{Experiments and Simulations}
+\label{ch:experiments}
+
+% ============================================================
+\section{Experiment 1: Classical Cryptanalysis of RSA with Pollard's Rho}
+\label{sec:exp-pollard}
+
+% ------------------------------------------------------------
+\subsection{Scenario}
+\label{subsec:exp1-scenario}
+
+Alice publishes a correctly generated RSA public key $(N, e)$: two random
+primes $p$ and $q$ of equal size, the standard exponent $e = 65537$, and no
+weak parameter choices. Eve intercepts a ciphertext $c = m^e \bmod N$ and
+knows only the public key. To read the message she needs the private
+exponent $d$, hence $\varphi(N) = (p-1)(q-1)$, which in practice means
+factoring $N$ (\cref{subsec:attack-model}).
+
+The experiment asks: \emph{how hard is it for a classical attacker to
+factor $N$, and how does this difficulty change as the key grows?}
+
+% ------------------------------------------------------------
+\subsection{The attack: Pollard's rho}
+\label{subsec:exp1-attack}
+
+We use Pollard's rho algorithm~\cite{pollard1975}, described in
+\cref{subsec:pollard-rho}. It iterates $x_{i+1} = x_i^2 + c \bmod N$ and
+uses Floyd's cycle detection: when the sequence repeats modulo the unknown
+factor $p$, the value $\gcd(|x - y|, N)$ reveals $p$. For a balanced RSA
+modulus with $p \approx \sqrt{N}$, the expected cost is
+\begin{equation}
+  \Oh(\sqrt{p}) = \Oh(N^{1/4}),
+  \label{eq:exp1-cost}
+\end{equation}
+that is, about $2^{n/4}$ steps for an $n$-bit key. Every additional bit of
+key length multiplies the work by about $2^{1/4}$.
+
+% ------------------------------------------------------------
+\subsection{Hypothesis}
+\label{subsec:exp1-hypothesis}
+
+If the security of RSA rests on the hardness of factoring, the cost of
+breaking it should grow exponentially with key size. Plotted as $\log_2$ of
+the cost against key size, the data should form a straight line with a
+slope close to $0.25$ (\cref{subsec:cost-extrapolation}).
+
+% ------------------------------------------------------------
+\subsection{Experimental setup}
+\label{subsec:exp1-setup}
+
+We generated RSA keys with modulus sizes from 32 to 96 bits in steps of
+8 bits, with three independent keys per size (27 keys in total). Each prime
+was chosen at random from $[\sqrt{2} \cdot 2^{k-1}, 2^k)$ with $k = n/2$, so
+that every modulus has exactly $n$ bits (\cref{lem:exact-bits}). For each
+key, we encrypted a random message and ran Pollard's rho on the public
+modulus $N$ alone.
+
+An attack counted as successful only if both of the following held:
+\begin{enumerate}
+  \item the recovered factors satisfy $p \cdot q = N$, and
+  \item the private exponent computed from them correctly decrypts the
+        original ciphertext.
+\end{enumerate}
+
+For each run we recorded the wall-clock time and the number of iterations.
+We fitted the linear model $\log_2(t) = a \cdot n + b$ to the mean time per
+key size by least squares (\cref{eq:least-squares}) and used it to
+extrapolate to real-world key lengths. The random number generator was
+seeded (seed = 42), so every run generates the same keys.
+
+\paragraph{Environment.}
+All experiments were run on a MacBook Air (13-inch, 2025) with an Apple M4
+chip and 16~GB of RAM, running macOS Tahoe 26.7.3. The code was written in
+Python 3.13.7 and used SymPy 1.14.0, NumPy 2.5.5 and Matplotlib 3.11.2.
+
+% ------------------------------------------------------------
+\subsection{Implementation}
+\label{subsec:exp1-implementation}
+
+The full source code is given in \cref{app:exp1-code}. The key parts are shown
+below.
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={Key generation.}, label={lst:exp1-keygen}]
+def random_prime(k):
+    # k-bit prime >= sqrt(2)*2^(k-1), so that p*q has exactly 2k bits
+    while True:
+        p = int(nextprime(random.randrange(math.isqrt(2**(2*k - 1)) + 1, 2**k)))
+        if p < 2**k:
+            return p
+
+def rsa_keygen(bits):
+    while True:
+        p, q = random_prime(bits // 2), random_prime(bits // 2)
+        phi = (p - 1) * (q - 1)
+        if p != q and math.gcd(E, phi) == 1:
+            return p, q, p * q, pow(E, -1, phi)
+\end{lstlisting}
+\end{minipage}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={Pollard's rho with Floyd's cycle detection.}, label={lst:exp1-rho}]
+def pollard_rho(n):
+    steps = 0
+    while True:
+        x = y = random.randrange(2, n); c = random.randrange(1, n); d = 1
+        while d == 1:
+            x = (x * x + c) % n                          # tortoise: one step
+            y = (y * y + c) % n; y = (y * y + c) % n     # hare: two steps
+            d = math.gcd(abs(x - y), n); steps += 1
+        if d != n:
+            return d, steps
+\end{lstlisting}
+\end{minipage}
+
+\noindent If the gcd equals $N$ itself, the attempt failed and the algorithm
+restarts with new random values.
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={Verifying that the key is broken.}, label={lst:exp1-verify}]
+q_found = n // p_found
+d_found = pow(E, -1, (p_found - 1) * (q_found - 1))
+broken = p_found * q_found == n and pow(ciphertext, d_found, n) == message
+\end{lstlisting}
+\end{minipage}
+
+% ------------------------------------------------------------
+\subsection{Results}
+\label{subsec:exp1-results}
+
+All 27 keys were broken. \Cref{tab:exp1-results} summarises the results,
+and \cref{fig:exp1-plot} shows the mean breaking time on a logarithmic
+scale.
+
+\begin{table}[H]
+  \centering
+  \caption{Pollard's rho results per key size (mean of 3 trials).}
+  \label{tab:exp1-results}
+  \begin{tabular}{@{}cccc@{}}
+    \toprule
+    Key size (bits) & Mean time (s) & Mean iterations & Success rate \\
+    \midrule
+    32 & $6.3 \times 10^{-5}$ & 150         & 3/3 \\
+    40 & $1.6 \times 10^{-4}$ & 451         & 3/3 \\
+    48 & $6.3 \times 10^{-4}$ & 1{,}631     & 3/3 \\
+    56 & $5.4 \times 10^{-3}$ & 14{,}142    & 3/3 \\
+    64 & $1.6 \times 10^{-2}$ & 31{,}416    & 3/3 \\
+    72 & $5.7 \times 10^{-2}$ & 117{,}600   & 3/3 \\
+    80 & $0.26$               & 498{,}585   & 3/3 \\
+    88 & $1.77$               & 3{,}330{,}191 & 3/3 \\
+    96 & $4.56$               & 6{,}910{,}037 & 3/3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{pollard_rho_plot.png}
+  \caption{Mean time to break RSA with Pollard's rho as a function of key
+  size (log scale). The dashed line is the fitted exponential model.}
+  \label{fig:exp1-plot}
+\end{figure}
+
+The fitted model for time is
+\begin{equation}
+  t \approx 2^{0.262\,n - 22.72} \text{ seconds},
+  \label{eq:exp1-fit}
+\end{equation}
+and the same fit applied to the iteration count gives a slope of $0.250$.
+Extrapolating the time model gives the estimates in
+\cref{tab:exp1-extrapolation}.
+
+\begin{table}[H]
+  \centering
+  \caption{Extrapolated time to break RSA with Pollard's rho.}
+  \label{tab:exp1-extrapolation}
+  \begin{tabular}{@{}cc@{}}
+    \toprule
+    Key size (bits) & Estimated time (years) \\
+    \midrule
+    512  & $9.8 \times 10^{25}$ \\
+    1024 & $2.1 \times 10^{66}$ \\
+    2048 & $9.4 \times 10^{146}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent For comparison, the age of the universe is about
+$1.38 \times 10^{10}$ years.
+
+% ------------------------------------------------------------
+\subsection{Discussion}
+\label{subsec:exp1-discussion}
+
+The results support the hypothesis. On a logarithmic scale, breaking time
+forms a clear straight line, which shows that the cost grows exponentially
+with key size. Each additional 8 bits multiplies the cost by about
+$2^{2} = 4$, and the 96-bit keys took about 70{,}000 times longer to break
+than the 32-bit keys.
+
+The slope fitted to the iteration count ($0.250$) matches the theoretical
+value of $1/4$ exactly. The slope fitted to time ($0.262$) is slightly
+higher, for three likely reasons:
+\begin{enumerate}
+  \item the cost of each iteration is not constant: arithmetic on larger
+        numbers takes slightly longer, so time grows a little faster than the
+        number of steps;
+  \item Pollard's rho is randomised, and its running time varies widely
+        between keys of the same size; for example, the three 96-bit keys
+        needed between about 2.1 and 11.9 million iterations;
+  \item wall-clock time is affected by background processes and interpreter
+        overhead.
+\end{enumerate}
+The iteration count is therefore the more reliable measure of the
+algorithm's cost, while the time measurements show how this cost translates
+to a real machine.
+
+The absolute times depend on our hardware and on Python, so they are not
+exact predictions. A faster implementation in C or on specialised hardware
+would shift the line down by a constant factor but would not change its
+slope. The key finding is the growth rate, not the individual numbers.
+
+The experiment has two limitations. First, we measured only small keys (up
+to 96 bits); the values for 512 to 2048 bits are extrapolations, not
+measurements. Second, Pollard's rho is not the strongest classical factoring
+method: for large numbers the General Number Field Sieve (GNFS) is
+asymptotically much faster, since its cost is sub-exponential.
+
+% ------------------------------------------------------------
+\subsection{Summary}
+\label{subsec:exp1-summary}
+
+Small RSA keys provide no security: every key in our tested range was
+broken within seconds. The experiment also shows why RSA remains secure in
+practice. Because the attack cost grows exponentially with key size, a modest
+increase in key length puts the attack far beyond any realistic computing
+budget; even a computer many orders of magnitude faster could not break a
+2048-bit key.
+
+Since Pollard's rho is not the strongest classical attack, the next section
+turns to the General Number Field Sieve and uses published record
+computations~\cite{boudot2020} to show that even the best known classical
+algorithm is still far from breaking 2048-bit RSA.
+
+% ============================================================
+\section{The Best Classical Attack: The General Number Field Sieve}
+\label{sec:gnfs}
+
+% ------------------------------------------------------------
+\subsection{Motivation}
+\label{subsec:gnfs-motivation}
+
+\Cref{sec:exp-pollard} used Pollard's rho, a simple method with exponential
+cost. A real attacker would use a stronger algorithm, so this section
+examines the best known classical method, the General Number Field Sieve
+(GNFS). We do not run GNFS ourselves, because a meaningful GNFS experiment
+requires thousands of core-years of computation; instead, we extrapolate from
+published record computations.
+
+% ------------------------------------------------------------
+\subsection{The General Number Field Sieve}
+\label{subsec:gnfs-algorithm}
+
+GNFS, described in \cref{subsec:gnfs-theory}, is the asymptotically fastest
+known classical algorithm for factoring large integers that have no special
+form, such as RSA moduli~\cite{lenstra1993,buhler1993}. Its heuristic cost
+$L_N[\frac13, (\frac{64}{9})^{1/3}]$ (\cref{eq:gnfs-cost}) is
+\emph{sub-exponential}: it grows more slowly than the $\Oh(N^{1/4})$ cost of
+Pollard's rho (\cref{eq:exp1-cost}), but still much faster than any
+polynomial in the key size. The other classical methods (the Quadratic
+Sieve, the Elliptic Curve Method and the Special Number Field Sieve) offer no
+advantage against a correctly generated RSA modulus
+(\cref{subsec:gnfs-theory}).
+
+Of the five steps of GNFS, sieving is by far the most expensive and is
+highly parallel, while linear algebra requires large amounts of memory and
+fast communication between machines~\cite{boudot2020}.
+
+% ------------------------------------------------------------
+\subsection{Published records}
+\label{subsec:gnfs-records}
+
+The most detailed public account of large-scale GNFS factorization is that
+of Boudot et al.~\cite{boudot2020}, who factored two RSA challenge numbers
+with the open-source CADO-NFS software. All costs below are in
+\emph{core-years}: one physical core of an Intel Xeon Gold 6130 CPU
+(2.10~GHz) running for one year.
+
+\begin{table}[H]
+  \centering
+  \caption{Published GNFS factorization records~\cite{boudot2020}.}
+  \label{tab:gnfs-records}
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    Number & Size & Year & Total cost (core-years) \\
+    \midrule
+    RSA-240 & 795 bits (240 digits) & 2019 & about 1{,}000 (953 in detail) \\
+    RSA-250 & 829 bits (250 digits) & 2020 & about 2{,}700 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+For RSA-250, about 2{,}450 core-years were spent on sieving and 250
+core-years on linear algebra. The computations also required substantial
+infrastructure: for RSA-240, sieving produced about 8.9 billion relations,
+the linear algebra step worked on a matrix with 282 million rows, and the
+filtering step ran on a machine with 1.5~TB of main memory. The work was
+distributed over several computing clusters and supported by a
+32-million-hour allocation on a supercomputer~\cite{boudot2020}.
+
+These numbers show that even with the best known algorithm, a mature
+open-source implementation and access to national-scale computing resources,
+factoring an RSA modulus of about 800 bits is a major scientific project.
+
+% ------------------------------------------------------------
+\subsection{Extrapolation to larger keys}
+\label{subsec:gnfs-extrapolation}
+
+To estimate the cost for larger keys, we scaled the RSA-250 cost with
+\cref{eq:gnfs-scaling-method}, ignoring the $o(1)$ term:
+\begin{equation}
+  \text{cost}(n) \approx 2{,}700 \times \frac{L(n)}{L(829)}
+  \text{ core-years},
+  \label{eq:gnfs-scaling}
+\end{equation}
+where $L(n)$ is the formula evaluated at an $n$-bit modulus.
+
+As a check, we applied the same scaling backwards to RSA-240. The model
+predicts about 995 core-years against a measured 953
+core-years~\cite{boudot2020}, a difference of about 4\%, so the formula gives
+a reasonable estimate close to the size of the known records.
+
+\begin{table}[H]
+  \centering
+  \caption{Estimated GNFS cost for larger RSA keys.}
+  \label{tab:gnfs-extrapolation}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    Key size (bits) & Estimated cost (core-years) \\
+    \midrule
+    795 (check against RSA-240) & about $1.0 \times 10^{3}$ (measured: 953) \\
+    1024 & about $5 \times 10^{5}$ \\
+    2048 & about $6 \times 10^{14}$ \\
+    3072 & about $2 \times 10^{21}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+In perspective: even with one million cores working in parallel, factoring
+a single 2048-bit RSA modulus would take about $6 \times 10^{8}$ years.
+
+% ------------------------------------------------------------
+\subsection{Recent developments: GPU records in September 2026}
+\label{subsec:gnfs-gpu}
+
+In September 2026, the public factoring record was broken twice within a
+few weeks. Both results used GNFS, implemented as GPU ports of CADO-NFS, the
+same software used by Boudot et al.
+\begin{itemize}
+  \item \textbf{RSA-260 (862 bits).} Lu factored RSA-260, with the factors
+        found on 3 September 2026~\cite{lu2026}. The computation used a
+        heavily modified, GPU-based version of CADO-NFS developed with the
+        help of an AI coding agent. Polynomial selection, sieving, linear
+        algebra and the square root step ran on GPUs, while filtering ran on
+        CPUs. The reported cost was about 4{,}900 GPU-days (about 13.4
+        GPU-years) on NVIDIA B200, GB200 and GB300 GPUs.
+  \item \textbf{RSA-896 (896 bits).} On 19 September 2026, Weis reported the
+        factorization of RSA-896~\cite{weis2026}. According to the author,
+        CADO-NFS was ported to GPUs with the help of an AI model, and the
+        computation took about 10 days and roughly 30 GPU-years on up to
+        2{,}048 GPUs.
+\end{itemize}
+
+Two remarks apply. First, neither result has yet been published in a
+peer-reviewed venue: the factors of both numbers are public and can be
+checked by multiplication, but the reported costs rest on the authors' own
+accounts. Second, the costs are in GPU-years and cannot be compared directly
+with the core-years in \cref{tab:gnfs-records}.
+
+The records show that better hardware and engineering can make GNFS
+significantly cheaper, but they do not change the algorithm or its
+complexity. Scaling the reported costs with the same GNFS formula gives a
+consistent picture: from RSA-896, a 2048-bit modulus would require about
+$3.5 \times 10^{10}$ times more work, or roughly $10^{12}$ GPU-years.
+Scaling from RSA-260 gives a similar result. Even a fleet of one million
+GPUs would need on the order of a million years.
+
+% ------------------------------------------------------------
+\subsection{Limitations}
+\label{subsec:gnfs-limitations}
+
+The estimates in this section are orders of magnitude, not precise
+predictions. The GNFS formula contains an $o(1)$ term in the exponent, and
+Boudot et al.\ note that this term makes the formula imprecise and can hide
+large constant factors~\cite{boudot2020}. Their own computations were also
+cheaper than earlier records had suggested, and the September 2026 results
+show that engineering advances continue. However, a gap of about eleven
+orders of magnitude between the current record and a 2048-bit key is far
+too large to be closed by such improvements alone.
+
+% ------------------------------------------------------------
+\subsection{Summary}
+\label{subsec:gnfs-summary}
+
+The best known classical factoring algorithm, GNFS, has a sub-exponential
+cost. With it, the largest RSA numbers factored so far, of 795 to 896 bits,
+required thousands of CPU core-years or tens of GPU-years.
+Extrapolating these records shows that factoring a 2048-bit RSA modulus
+would require about $10^{14}$--$10^{15}$ CPU core-years, or about $10^{12}$
+GPU-years. Recent GPU records make factoring cheaper, but they do not change
+this picture.
+
+Together with the Pollard's rho experiment (\cref{sec:exp-pollard}), this
+section supports the conclusion that \textbf{correctly configured RSA with a
+2048-bit key is secure against all known classical attacks, and that its
+security can be raised further by increasing the key size.} Both arguments,
+however, rest on the same premise: that factoring has no polynomial-time
+algorithm. The next section examines what happens when this premise fails,
+by turning to an attacker with a quantum computer running Shor's algorithm.
+
+% ============================================================
+\section{Experiment 2: Breaking RSA with Shor's Algorithm}
+\label{sec:exp-shor}
+
+% ------------------------------------------------------------
+\subsection{Scenario}
+\label{subsec:exp2-scenario}
+
+We return to the setting of \cref{sec:exp-pollard}. Alice publishes an RSA
+public key $(N, e)$, and Eve intercepts a ciphertext. As before, Eve knows
+only the public key, and she must factor $N$ to recover the private exponent
+$d$. The difference is that Eve now has a quantum computer and runs Shor's
+algorithm~\cite{shor1997}.
+
+Today's quantum computers are far too small and too noisy to attack a real
+RSA key. We therefore carry out the complete attack on the smallest modulus
+that is meaningful for Shor's algorithm, $N = 15$, using a simulated quantum
+computer. The aim is not to break a realistic key. It is to check that every
+step of the attack works as the theory predicts: the quantum circuit, the
+classical post-processing, and the recovery of the private key. We then ask
+what changes when the same circuit runs on a model of real, noisy hardware.
+
+% ------------------------------------------------------------
+\subsection{The attack: Shor's algorithm}
+\label{subsec:exp2-attack}
+
+Shor's algorithm reduces factoring to finding the order $r$ of a randomly
+chosen base $a$ modulo $N$, that is, the period of $f(x) = a^x \bmod N$
+(\cref{subsec:order}). A quantum circuit finds $r$ using phase estimation and
+the inverse quantum Fourier transform. A classical computer then turns $r$
+into the factors of $N$ with two gcd computations, $\gcd(a^{r/2} - 1, N)$
+and $\gcd(a^{r/2} + 1, N)$. The details of the circuit, the continued
+fraction step and the success conditions are given in \cref{sec:shor}.
+
+For this experiment, the important point is the cost. The number of quantum
+gates grows only polynomially with the key size, about $\Oh(n^3)$ for an
+$n$-bit modulus~\cite{nielsen2010}, compared with the exponential cost of
+Pollard's rho (\cref{eq:exp1-cost}) and the sub-exponential cost of GNFS
+(\cref{eq:gnfs-cost}).
+
+% ------------------------------------------------------------
+\subsection{Hypothesis}
+\label{subsec:exp2-hypothesis}
+
+If the circuit implements Shor's algorithm correctly, we expect the
+following:
+\begin{enumerate}
+  \item For $N = 15$ and $a = 7$, the order is $r = 4$. Since $4$ divides
+        $2^8$, the ideal measurement distribution should consist of exactly
+        four outcomes, $k \in \{0, 64, 128, 192\}$, each with probability
+        $\frac14$.
+  \item A single run should give the correct $r$ only when $\gcd(s, r) = 1$,
+        that is, with probability $\frac{\varphi(r)}{r}$. This is $\frac12$
+        both for $r = 4$ and for $r = 2$.
+  \item The attack can succeed only for bases with $r$ even and
+        $a^{r/2} \not\equiv -1 \pmod{15}$. At least $\frac12$ of all bases
+        coprime to $N$ should have this property
+        (\cref{subsec:success-probability}); for $N = 15$ the exact
+        fraction can be counted directly.
+  \item Using only the public key, the attacker should recover $p$, $q$ and
+        $d$, and decrypt the ciphertext.
+  \item On a model of noisy hardware, the four peaks should remain visible,
+        but part of the probability should spread over other outcomes.
+\end{enumerate}
+
+% ------------------------------------------------------------
+\subsection{Experimental setup}
+\label{subsec:exp2-setup}
+
+\paragraph{RSA key and message.}
+We used the toy key $p = 3$, $q = 5$, so that $N = 15$ and $\varphi(N) = 8$,
+with public exponent $e = 3$ and private exponent $d = 3$. Letters were
+encoded as $\mathrm{A} = 0, \mathrm{B} = 1, \dots, \mathrm{O} = 14$, and each
+letter was encrypted separately as $c = m^e \bmod N$.
+
+Because $N = 15$ is so small, many letters encrypt to themselves
+(\cref{subsec:rsa-scheme}). Only six letters change ($\mathrm{C} \leftrightarrow
+\mathrm{I}$, $\mathrm{D} \leftrightarrow \mathrm{M}$, $\mathrm{H}
+\leftrightarrow \mathrm{N}$). For example, ``HELLO'' would encrypt to
+``NELLO''. For a clear demonstration we therefore chose the message
+``HINDI'', which consists only of letters that change. This choice does not
+affect the attack, since Shor's algorithm uses only $N$ and never looks at
+the message.
+
+\paragraph{Circuit parameters.}
+The work register has $n = 4$ qubits and the counting register has
+$t = 2n = 8$ qubits, so the circuit uses 12 qubits in total. The base was
+fixed to $a = 7$ for the main run. The values $a^{2^j} \bmod N$ for the
+controlled operations were computed classically, which gives the
+multipliers $7, 4, 1, 1, 1, 1, 1, 1$ for $j = 0, \dots, 7$. The
+multiplication operator $U_a$ was built directly as a $16 \times 16$
+permutation matrix: each basis state $y < N$ is mapped to $ay \bmod N$, and
+the state $y = 15$ is left unchanged (see \cref{subsec:modmul}). The order $r$
+is not built into the circuit; the matrix only describes multiplication by
+$a$.
+
+\paragraph{Runs.}
+We performed four runs:
+\begin{enumerate}
+  \item \textbf{Ideal simulation:} the circuit for $a = 7$ was run 2{,}048
+        times on a noiseless simulator.
+  \item \textbf{Full attack:} the attacker ran the circuit once, applied the
+        classical post-processing, and used the resulting factors to compute
+        $d$ and decrypt the ciphertext.
+  \item \textbf{Choice of $a$:} for every $a \in \{2, \dots, 14\}$ with
+        $\gcd(a, 15) = 1$, the circuit was run 200 times, and each run was
+        counted as a success if it led to a non-trivial factor.
+  \item \textbf{Noisy simulation:} the circuit for $a = 7$ was compiled for
+        the 127-qubit IBM Brisbane device and run 2{,}048 times with a noise
+        model of that device.
+\end{enumerate}
+As in \cref{sec:exp-pollard}, an attack was counted as successful only if
+the recovered factors satisfy $p \cdot q = N$ and the private exponent
+computed from them decrypts the ciphertext correctly. The simulator was
+seeded (seed = 2026), so every run gives the same results.
+
+\paragraph{Environment.}
+The experiment was run on the same MacBook Air as Experiment~1, with Python
+3.13.7, Qiskit 2.6.3, Qiskit Aer 0.18.4, and the FakeBrisbane noise model
+from qiskit-ibm-runtime 0.52.1~\cite{qiskit2024}. FakeBrisbane uses
+calibration data of the real IBM Brisbane processor: gate errors, readout
+errors and qubit relaxation times.
+
+% ------------------------------------------------------------
+\subsection{Implementation}
+\label{subsec:exp2-implementation}
+
+The full source code is given in \cref{app:exp2-code}. The key parts are
+shown below.
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={The modular multiplication operator as a permutation matrix.}, label={lst:exp2-modmul}]
+def modular_multiplication_gate(a, N, n):
+    dim = 2 ** n
+    U = np.zeros((dim, dim))
+    for y in range(dim):
+        target = (a * y) % N if y < N else y   # |y> -> |a*y mod N>
+        U[target, y] = 1
+    return UnitaryGate(U, label=f"x{a} mod {N}")
+\end{lstlisting}
+\end{minipage}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={The order-finding circuit.}, label={lst:exp2-circuit}]
+def shor_circuit(a, N):
+    n = N.bit_length()        # work register: 4 qubits
+    t = 2 * n                 # counting register: 8 qubits
+    qc = QuantumCircuit(t + n, t)
+    counting = list(range(t))
+    work = list(range(t, t + n))
+    qc.h(counting)            # uniform superposition
+    qc.x(work[0])             # work register starts in |1>
+    for j in counting:        # controlled U^(2^j)
+        factor = pow(a, 2 ** j, N)
+        gate = modular_multiplication_gate(factor, N, n)
+        qc.append(gate.control(1), [j] + work)
+    qc.append(QFTGate(t).inverse(), counting)   # inverse QFT
+    qc.measure(counting, counting)
+    return qc
+\end{lstlisting}
+\end{minipage}
+
+\medskip
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={Classical post-processing.}, label={lst:exp2-post}]
+phase = int(bits, 2) / 2 ** t
+r = Fraction(phase).limit_denominator(N).denominator   # continued fractions
+if pow(a, r, N) != 1:  fail()     # r is not the order
+if r % 2 == 1:         fail()     # r is odd
+y = pow(a, r // 2, N)
+if y == N - 1:         fail()     # a^(r/2) = -1 (mod N)
+p, q = gcd(y - 1, N), gcd(y + 1, N)
+\end{lstlisting}
+\end{minipage}
+
+\noindent The method \texttt{limit\_denominator(N)} carries out the continued
+fraction step (\cref{subsec:continued-fractions}). Once $p$ and $q$ are known, the private
+key is recovered as in \cref{lst:exp1-verify}.
+
+% ------------------------------------------------------------
+\subsection{Results}
+\label{subsec:exp2-results}
+
+\paragraph{Period of $f(x) = 7^x \bmod 15$.}
+\Cref{fig:exp2-period} shows the function that the circuit analyses. Its
+values repeat with the pattern $1, 7, 4, 13$, so its period is $r = 4$. This
+plot can only be made because $N$ is tiny; for a real RSA modulus, the
+period cannot be found by listing values.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{1_period.png}
+  \caption{The function $f(x) = 7^x \bmod 15$ is periodic with period
+  $r = 4$.}
+  \label{fig:exp2-period}
+\end{figure}
+
+\paragraph{The circuit.}
+\Cref{fig:exp2-circuit} shows the circuit for $a = 7$. Only the first two
+controlled operations ($\times 7$ and $\times 4$) act non-trivially. Since
+$7^4 \equiv 1 \pmod{15}$, all higher powers $7^{2^j}$ with $j \ge 2$ are
+congruent to $1$, and the corresponding operators are identities.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{2_circuit.png}
+  \caption{Shor circuit for $N = 15$, $a = 7$: eight counting qubits
+  ($q_0$--$q_7$), four work qubits ($q_8$--$q_{11}$), controlled
+  multiplications by $7^{2^j} \bmod 15$, and the inverse QFT.}
+  \label{fig:exp2-circuit}
+\end{figure}
+
+\paragraph{Ideal simulation.}
+Exactly four outcomes occurred, as predicted (\cref{tab:exp2-ideal},
+\cref{fig:exp2-hist-ideal}). If each has probability $\frac14$, the
+expected count is $512$ with standard deviation
+$\sqrt{2048 \cdot \frac14 \cdot \frac34} \approx 19.6$. All four counts lie
+within $1.2$ standard deviations of $512$, and a $\chi^2$ test against the
+uniform distribution gives $\chi^2 = 1.28$ with $3$ degrees of freedom
+($p \approx 0.73$). The deviations are therefore consistent with random
+sampling.
+
+\begin{table}[H]
+  \centering
+  \caption{Ideal simulation for $N = 15$, $a = 7$ (2{,}048 shots).}
+  \label{tab:exp2-ideal}
+  \begin{tabular}{@{}ccccccc@{}}
+    \toprule
+    Outcome & $k$ & $k/2^8$ & Fraction & Guess for $r$ & Count & Usable \\
+    \midrule
+    \texttt{00000000} & 0   & 0.00 & $0$   & 1 & 503 & no  \\
+    \texttt{01000000} & 64  & 0.25 & $1/4$ & 4 & 534 & yes \\
+    \texttt{10000000} & 128 & 0.50 & $1/2$ & 2 & 507 & no  \\
+    \texttt{11000000} & 192 & 0.75 & $3/4$ & 4 & 504 & yes \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{3_histogram_ideal.png}
+  \caption{Measurement outcomes of the ideal simulation.}
+  \label{fig:exp2-hist-ideal}
+\end{figure}
+
+\paragraph{Breaking the key.}
+In the full attack, the single run returned $k = 64$, so
+$\frac{k}{2^8} = \frac14$ and $r = 4$. All checks were passed:
+$7^4 \equiv 1$, $r$ is even, and $y = 7^2 \bmod 15 = 4 \neq 14$. The gcd step
+then gave
+\begin{equation}
+  \gcd(4 - 1,\, 15) = 3, \qquad \gcd(4 + 1,\, 15) = 5,
+\end{equation}
+so $15 = 3 \times 5$ was found in the first attempt. From the factors, the
+attacker computed $\varphi(N) = 8$ and $d = 3^{-1} \bmod 8 = 3$, which is
+the true private key. Decrypting the ciphertext $[13, 2, 7, 12, 2]$ gave
+$[7, 8, 13, 3, 8]$, that is, ``HINDI''.
+
+\paragraph{Choice of $a$.}
+\Cref{tab:exp2-bases} and \cref{fig:exp2-bases} show the single-run success
+rate for every valid base.
+
+\begin{table}[H]
+  \centering
+  \caption{Single-run success rate by choice of $a$ (200 runs each).}
+  \label{tab:exp2-bases}
+  \begin{tabular}{@{}ccccc@{}}
+    \toprule
+    $a$ & Order $r$ & $a^{r/2} \bmod 15$ & Usable & Success rate \\
+    \midrule
+    2  & 4 & 4  & yes & 50\% \\
+    4  & 2 & 4  & yes & 54\% \\
+    7  & 4 & 4  & yes & 50\% \\
+    8  & 4 & 4  & yes & 50\% \\
+    11 & 2 & 11 & yes & 54\% \\
+    13 & 4 & 4  & yes & 50\% \\
+    14 & 2 & 14 & no  & 0\%  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\textwidth]{4_success_by_a.png}
+  \caption{Single-run success rate for each base $a$.}
+  \label{fig:exp2-bases}
+\end{figure}
+
+\paragraph{Noisy simulation.}
+After compilation for the IBM Brisbane device, the 12-qubit circuit became a
+circuit of depth 3{,}887 with 789 two-qubit ECR gates, 3{,}572 $R_z$ gates,
+2{,}465 $\sqrt{X}$ gates and 72 $X$ gates (\cref{tab:exp2-noisy},
+\cref{fig:exp2-hist-noisy}).
+
+\begin{table}[H]
+  \centering
+  \caption{Ideal and noisy simulation (2{,}048 shots each).}
+  \label{tab:exp2-noisy}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    & Ideal & Noisy (FakeBrisbane) \\
+    \midrule
+    Share of shots on the four correct peaks & 100\% & 50\% \\
+    Number of distinct outcomes              & 4     & 166 \\
+    Circuit depth after compilation          & --    & 3{,}887 \\
+    Two-qubit (ECR) gates                    & --    & 789 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{5_histogram_noisy.png}
+  \caption{Ideal and noisy measurement distributions (twelve most frequent
+  noisy outcomes shown).}
+  \label{fig:exp2-hist-noisy}
+\end{figure}
+
+% ------------------------------------------------------------
+\subsection{Discussion}
+\label{subsec:exp2-discussion}
+
+\paragraph{The quantum part.}
+The ideal results confirm the first hypothesis exactly. All shots fell on
+multiples of $\frac{2^8}{4} = 64$, and the four peaks have equal height
+within statistical error. The result is exact, not just approximately
+correct, because $r = 4$ divides $2^t = 256$.
+
+\paragraph{Why a single run succeeds only half of the time.}
+Of the four outcomes, only $k = 64$ and $k = 192$ give $r = 4$. The outcome
+$k = 0$ gives the fraction $0$, which carries no information about $r$. The
+outcome $k = 128$ gives $\frac24$, which reduces to $\frac12$, so the guess
+is $r = 2$, a proper divisor of the true order; the check
+$7^2 \equiv 4 \not\equiv 1$ correctly rejects it. Only $s = 1$ and $s = 3$
+are useful, which gives the predicted probability $\frac{\varphi(4)}{4} =
+\frac12$ and matches the measured 50\%. A failed run can simply be repeated,
+and the probability of failing $m$ times in a row is $2^{-m}$.
+
+\paragraph{The choice of $a$.}
+For $a = 4$ and $a = 11$ ($r = 2$), only $s = 1$ is useful, and the expected
+rate is again $\frac12$. The measured 54\% (108 of 200) is $1.1$ standard
+deviations above 50\%, since the standard deviation over 200 runs is about
+$3.5$ percentage points. The rates are identical within each group because
+all bases were simulated with the same random seed, so they are not
+independent samples.
+
+The base $a = 14$ never succeeds, although the circuit finds its order
+$r = 2$ correctly. Since $14 \equiv -1 \pmod{15}$, the gcd step gives only
+the trivial factors $1$ and $15$. Counting also $a = 1$ (order $1$, odd), 6
+of the 8 bases coprime to 15 are usable. This fraction, $\frac34$, is above the
+general lower bound of $\frac12$ (\cref{subsec:success-probability}), so the
+third hypothesis is confirmed.
+A feature of such a small modulus is that 6 of the 13 possible bases
+($3, 5, 6, 9, 10, 12$) share a factor with $15$, so a random choice of $a$
+often reveals a factor through $\gcd(a, N)$ without any quantum
+computation. For a real RSA modulus this happens with negligible
+probability.
+
+\paragraph{The effect of noise.}
+The four correct peaks are still the four tallest bars, but only half of the
+shots land on them, and the rest is spread over 162 other outcomes. A
+completely random output would put only $\frac{4}{256} \approx 1.6\%$ of
+shots on the correct peaks, so the signal is weakened but clearly present.
+The useful outcomes $64$ and $192$ still appear in about 20\% of
+shots, so for $N = 15$ the attack would still succeed after a few
+repetitions.
+
+The main source of noise is the size of the compiled circuit. The device
+supports only a few native gates, and its qubits are connected only to their
+neighbours. Every multi-qubit operation must therefore be decomposed into
+single-qubit rotations and two-qubit ECR gates, and extra SWAP operations
+bring interacting qubits next to each other. Most of the 789 ECR gates come
+from the two non-trivial controlled multiplications. The compiler treats
+each of them as an arbitrary 5-qubit unitary. When compiled separately, each
+controlled multiplication needed about 380 ECR gates and the inverse QFT
+about 90. In the full circuit, the compiler merges and cancels gates across
+the boundaries of these parts, so the total of 789 is lower than the sum of
+the separate counts. The two controlled multiplications nevertheless account
+for most of the two-qubit gates. With a typical ECR error
+rate of about 0.8\% on this device, a circuit of this size cannot run
+without errors.
+
+\paragraph{From $N = 15$ to RSA-2048.}
+The cost of Shor's algorithm grows polynomially with key size, while the
+cost of the classical attacks in \cref{sec:exp-pollard,sec:gnfs} grows
+exponentially or sub-exponentially. Recent estimates suggest that a
+2048-bit RSA modulus could be factored in less than a week with fewer than
+one million noisy physical qubits~\cite{gidney2025}. Today's hardware,
+however, is far from this: the largest number reliably factored with Shor's
+algorithm on a real quantum computer is still very small ($N = 21$~\cite{skosana2021}), and this experiment shows how quickly noise grows with circuit
+size even for $N = 15$.
+
+% ------------------------------------------------------------
+\subsection{Limitations}
+\label{subsec:exp2-limitations}
+
+\begin{itemize}
+  \item \textbf{Construction of $U_a$.} The operator was given to the
+        simulator as a full $2^n \times 2^n$ permutation matrix. This is
+        possible only for a tiny $N$; for a 2048-bit modulus the matrix would
+        have $2^{2048}$ rows. A scalable implementation builds $U_a$ from
+        reversible arithmetic circuits~\cite{beauregard2003}.
+  \item \textbf{The special case $N = 15$.} Here $r = 4$ is a power of two,
+        so the output is exact and six of the eight controlled operations are
+        identities. For a general $N$ the peaks spread slightly, and the
+        counting register needs
+        $t = 2n + 1 + \left\lceil \log_2\!\left(2 + \frac{1}{2\varepsilon}\right) \right\rceil$
+        qubits (\cref{eq:cf-condition}), where $n$ is the bit length of $N$.
+        For $N = 15$ and $\varepsilon = \frac14$, this gives $t = 11$ instead
+        of the $8$ qubits used here~\cite{nielsen2010}.
+        Demonstrations that rely on such simplifications have been
+        criticised as not showing the difficulty of the general
+        case~\cite{smolin2013}.
+  \item \textbf{Simulation instead of hardware.} All results come from a
+        classical simulation. The noise model uses real calibration data,
+        but it is simplified and does not include all effects of real
+        hardware, such as crosstalk between qubits.
+\end{itemize}
+
+% ------------------------------------------------------------
+\subsection{Summary}
+\label{subsec:exp2-summary}
+
+This experiment carried out a complete Shor attack on a toy RSA key. Using
+only the public key $(15, 3)$, the attacker found the order $r = 4$ with a
+quantum circuit, factored $15 = 3 \times 5$, recovered the private key
+$d = 3$, and decrypted the message. The ideal results agree with the
+predictions in every detail: four peaks at multiples of $\frac{2^8}{r}$, a
+50\% single-run success rate, and the failure of the base $a \equiv -1$.
+
+The noisy simulation shows the other side of the picture. Even for
+$N = 15$, the compiled circuit needs almost 800 two-qubit gates, and noise
+moves half of the probability away from the correct answers. Together with
+the classical experiments, this shows that RSA's security rests entirely on
+the assumption that factoring is hard. Shor's algorithm removes this
+assumption in principle; what still protects RSA is the engineering gap
+between today's noisy devices and a large, error-corrected quantum computer.

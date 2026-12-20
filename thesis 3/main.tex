@@ -1,0 +1,136 @@
+% ============================================================
+%  Graduation Project - Main File
+%  Compile with: pdfLaTeX + BibTeX (Overleaf default works)
+% ============================================================
+\documentclass[12pt,a4paper,oneside]{report}
+
+% ---------- Encoding & language ----------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{lmodern}
+
+% ---------- Page layout ----------
+\usepackage[top=2.5cm,bottom=2.5cm,left=3cm,right=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[R]{\nouppercase{\leftmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyfoot[C]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+
+% ---------- Mathematics ----------
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{bm}
+\usepackage{braket}          % \ket{0}, \bra{\psi}, \braket{\phi|\psi}
+
+% ---------- Quantum circuits & algorithms ----------
+\usepackage{tikz}
+\usepackage{quantikz}        % quantum circuit diagrams
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% ---------- Figures, tables, code ----------
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{array}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!45!black}\itshape,
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray},
+  frame=single, breaklines=true, showstringspaces=false,
+  columns=fullflexible, keepspaces=true, aboveskip=1.2em,
+  inputencoding=utf8, extendedchars=true, literate={·}{{$\cdot$}}1 {~}{{\textasciitilde}}1,
+  captionpos=b
+}
+
+% ---------- References & links ----------
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage[nameinlink,capitalise]{cleveref}
+
+% ---------- Theorem environments ----------
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+
+% ---------- Notation ----------
+\newcommand{\Oh}{\mathcal{O}}
+\DeclareMathOperator{\ord}{ord}
+
+% ---------- Review notes (remove before submission) ----------
+\newcommand{\note}[1]{\textcolor{red}{[\textbf{NOTE:} #1]}}
+\newcommand{\citeneeded}{\textcolor{red}{[citation needed]}}
+
+% ---------- Placeholders (remove before submission) ----------
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\figplaceholder}[1]{\fbox{\parbox[c][5cm][c]{0.7\textwidth}{\centering\textcolor{red}{Figure to be added:\\\texttt{#1}}}}}
+
+% ---------- Project information (edit here) ----------
+\newcommand{\thesistitle}{Thesis Title}
+\newcommand{\authorname}{Oğuzhan Yakar}
+\newcommand{\studentid}{090220739}
+\newcommand{\advisorname}{Prof. Dr. Atabey Kaygun}
+\newcommand{\department}{Department of Mathematical Engineering}
+\newcommand{\faculty}{Faculty of Science and Letters}
+\newcommand{\university}{Istanbul Technical University}
+\newcommand{\thesisdate}{2026}
+\newcommand{\coursecode}{MAT4901E}
+
+% ============================================================
+\setlength{\emergencystretch}{2em}
+
+\begin{document}
+
+% ---------- Front matter ----------
+\pagenumbering{roman}
+\input{frontmatter/titlepage}
+\input{frontmatter/abstract}
+\input{frontmatter/acknowledgements}
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+% ---------- Main chapters ----------
+\cleardoublepage
+\pagenumbering{arabic}
+\input{chapters/1_introduction}
+\input{chapters/2_methodology}
+\input{chapters/3_experiments}
+\input{chapters/4_conclusion}
+
+% ---------- References ----------
+\cleardoublepage
+\phantomsection
+\addcontentsline{toc}{chapter}{References}
+\nocite{*}
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+% ---------- Appendices ----------
+\appendix
+\input{chapters/appendix}
+
+\end{document}
