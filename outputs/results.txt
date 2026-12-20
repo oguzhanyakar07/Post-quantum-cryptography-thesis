@@ -1,0 +1,84 @@
+Qiskit version: 2.6.3
+Date: 2026-12-15 13:23
+
+======================================================================
+1. RSA KEY GENERATION AND ENCRYPTION
+======================================================================
+p = 3, q = 5  ->  N = 15,  phi(N) = 8
+Public key  (N, e) = (15, 3)
+Private key d = 3   (unknown to the attacker)
+Plaintext  : HINDI -> [7, 8, 13, 3, 8]
+Ciphertext : [13, 2, 7, 12, 2]
+
+======================================================================
+2. PERIOD OF f(x) = a^x mod N  (a = 7)
+======================================================================
+x          : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+7^x mod 15 : [1, 7, 4, 13, 1, 7, 4, 13, 1, 7, 4, 13]
+[figure saved] outputs/1_period.png
+
+======================================================================
+3. SHOR CIRCUIT
+======================================================================
+Total qubits: 12  (counting: 8, work: 4)
+Controlled multipliers (a^(2^j) mod N): [7, 4, 1, 1, 1, 1, 1, 1]
+[figure saved] outputs/2_circuit.png
+
+======================================================================
+4. IDEAL SIMULATION
+======================================================================
+[figure saved] outputs/3_histogram_ideal.png
+
+   Outcome | Decimal |  Phase |  Frac | r guess | Count
+--------------------------------------------------------
+  01000000 |      64 | 0.2500 |   1/4 |       4 |   534
+  10000000 |     128 | 0.5000 |   1/2 |       2 |   507
+  11000000 |     192 | 0.7500 |   3/4 |       4 |   504
+  00000000 |       0 | 0.0000 |     0 |       1 |   503
+
+======================================================================
+5. SHOR: FROM PERIOD TO FACTORS
+======================================================================
+[1] a = 7: outcome = 01000000 -> phase = 0.2500 -> r guess = 4  SUCCESS: a^(r/2) mod N = 4, gcd(4-1, 15) = 3, gcd(4+1, 15) = 5
+
+RESULT: 15 = 3 x 5   (a = 7, r = 4, attempt 1)
+
+======================================================================
+6. BREAKING RSA
+======================================================================
+Recovered factors : p = 3, q = 5
+phi(N)            : 8
+Recovered d       : 3   (true d = 3)
+Ciphertext        : [13, 2, 7, 12, 2]
+Decrypted         : [7, 8, 13, 3, 8] -> 'HINDI'
+>>> Using only (N, e), the attacker recovered the private key and decrypted the message.
+
+======================================================================
+7. DIFFERENT VALUES OF a (200 runs each)
+======================================================================
+  a | true r | a^(r/2) mod N | usable | success
+------------------------------------------------
+  2 |      4 |             4 |    yes |     50%
+  4 |      2 |             4 |    yes |     54%
+  7 |      4 |             4 |    yes |     50%
+  8 |      4 |             4 |    yes |     50%
+ 11 |      2 |            11 |    yes |     54%
+ 13 |      4 |             4 |    yes |     50%
+ 14 |      2 |            14 |     no |      0%
+[figure saved] outputs/4_success_by_a.png
+
+======================================================================
+8. NOISY SIMULATION (this step may take a few minutes)
+======================================================================
+Device model            : fake_brisbane (127 qubits)
+Logical circuit         : 12 qubits
+Transpiled circuit depth: 3887
+Transpiled gate counts  : {'rz': 3572, 'sx': 2465, 'ecr': 789, 'x': 72, 'measure': 8, 'barrier': 3}
+Share on correct peaks  : ideal 100%  |  noisy 50%
+Distinct outcomes       : ideal 4  |  noisy 166
+[figure saved] outputs/5_histogram_noisy.png
+
+======================================================================
+DONE
+======================================================================
+All outputs are in the 'outputs/' folder.
