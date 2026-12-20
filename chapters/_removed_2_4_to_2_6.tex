@@ -1,0 +1,677 @@
+% Content removed from Chapter 2 (Sections 2.4-2.6) on 2026-12-13.
+% Kept for reference; NOT included in main.tex.
+
+% ============================================================
+\section{Quantum Algorithms}
+\label{sec:quantum-algorithms}
+% (hocanın 3'ü)
+
+This section develops the quantum computing background on which Shor's
+algorithm is built. Since the mathematics of the simulation code is
+required in full, each concept is accompanied by its counterpart in the
+simulation, which is written in Qiskit~\citeneeded.
+
+% ------------------------------------------------------------
+\subsection{Quantum computing fundamentals}
+\label{subsec:qc-fundamentals}
+
+\subsubsection*{The qubit}
+
+A classical bit is at any moment definitely either $0$ or $1$. A
+\emph{qubit}, on the other hand, is a unit vector in the two-dimensional
+complex vector space $\mathbb{C}^2$. Its basis vectors, written in Dirac notation,
+\begin{equation}
+  \ket{0} = \begin{pmatrix} 1 \\ 0 \end{pmatrix}, \qquad
+  \ket{1} = \begin{pmatrix} 0 \\ 1 \end{pmatrix},
+\end{equation}
+form the \emph{computational basis}. A general qubit state is a
+superposition of the two,
+\begin{equation}
+  \ket{\psi} = \alpha\ket{0} + \beta\ket{1}
+             = \begin{pmatrix} \alpha \\ \beta \end{pmatrix},
+  \qquad \alpha, \beta \in \mathbb{C},
+\end{equation}
+where $\alpha$ and $\beta$ are called \emph{amplitudes}.
+
+\paragraph{Measurement and the Born rule.}
+When a qubit is measured, the outcome is probabilistic:
+\begin{equation}
+  P(0) = |\alpha|^2, \qquad P(1) = |\beta|^2.
+  \label{eq:born}
+\end{equation}
+Since the probabilities must sum to $1$, every valid state satisfies the
+normalisation condition $|\alpha|^2 + |\beta|^2 = 1$. After the
+measurement, the state collapses to the basis state corresponding to the
+outcome: if the outcome is $0$, the state is now $\ket{0}$. Measurement
+therefore changes the state permanently, and $\alpha$ and $\beta$
+themselves cannot be learned from a single measurement. For example, both
+\begin{equation}
+  \ket{+} = \frac{\ket{0} + \ket{1}}{\sqrt{2}}, \qquad
+  \ket{-} = \frac{\ket{0} - \ket{1}}{\sqrt{2}}
+\end{equation}
+yield $0$ with probability $\tfrac12$ and $1$ with probability $\tfrac12$.
+
+\paragraph{Global and relative phase.}
+Multiplying an entire state by $e^{i\gamma}$ (a \emph{global phase}) does
+not change any measurement, since $|e^{i\gamma}\alpha|^2 = |\alpha|^2$. The
+phase difference between terms (the \emph{relative phase}), however, is
+physically meaningful: although $\ket{+}$ and $\ket{-}$ have the same
+measurement statistics, they are different states and, as shown below, can
+be distinguished with certainty by an $H$ gate. A general qubit can
+therefore be written as
+\begin{equation}
+  \ket{\psi} = \cos\frac{\theta}{2}\ket{0} + e^{i\phi}\sin\frac{\theta}{2}\ket{1}.
+\end{equation}
+The pair $(\theta, \phi)$ defines a point on the unit sphere (the
+\emph{Bloch sphere}): the north pole is $\ket{0}$, the south pole is
+$\ket{1}$, and the equator consists of the equal superpositions. The power
+of quantum algorithms comes largely from the control of these relative
+phases.
+
+\subsubsection*{Multi-qubit systems and the tensor product}
+
+The joint state of two qubits is built with the tensor product,
+\begin{equation}
+  \begin{pmatrix} a_0 \\ a_1 \end{pmatrix} \otimes
+  \begin{pmatrix} b_0 \\ b_1 \end{pmatrix} =
+  \begin{pmatrix} a_0 b_0 \\ a_0 b_1 \\ a_1 b_0 \\ a_1 b_1 \end{pmatrix},
+\end{equation}
+written briefly as $\ket{a} \otimes \ket{b} = \ket{a}\ket{b} = \ket{ab}$.
+The four basis states of two qubits are
+\begin{equation}
+  \ket{00} = \begin{pmatrix} 1 \\ 0 \\ 0 \\ 0 \end{pmatrix}, \quad
+  \ket{01} = \begin{pmatrix} 0 \\ 1 \\ 0 \\ 0 \end{pmatrix}, \quad
+  \ket{10} = \begin{pmatrix} 0 \\ 0 \\ 1 \\ 0 \end{pmatrix}, \quad
+  \ket{11} = \begin{pmatrix} 0 \\ 0 \\ 0 \\ 1 \end{pmatrix}.
+\end{equation}
+
+\paragraph{$n$ qubits and integer labels.}
+The basis states of $n$ qubits are labelled by $n$-bit strings. Reading the
+string as a binary number associates each basis state with an integer
+between $0$ and $2^n - 1$:
+\begin{equation}
+  \ket{x_1 x_2 \cdots x_n} = \ket{x}, \qquad
+  x = x_1 2^{n-1} + x_2 2^{n-2} + \cdots + x_n 2^0.
+  \label{eq:integer-label}
+\end{equation}
+For example, with four qubits $\ket{0110} = \ket{6}$. This notation is
+essential for Shor's algorithm: a register of qubits can hold an integer,
+or, in superposition, many integers at once. A general $n$-qubit state is
+\begin{equation}
+  \ket{\psi} = \sum_{x=0}^{2^n - 1} \alpha_x \ket{x}, \qquad
+  \sum_x |\alpha_x|^2 = 1, \qquad P(x) = |\alpha_x|^2,
+\end{equation}
+so describing $n$ qubits requires $2^n$ complex amplitudes.
+
+\paragraph{Consequence for simulation.}
+On a classical computer this state is stored as a vector with $2^n$
+entries. With $16$ bytes per amplitude (two 64-bit real numbers), the
+memory required grows as shown in \cref{tab:statevector-memory}. This table
+is the reason why Shor's algorithm can be simulated only for small numbers
+such as $N = 15$ and $N = 21$.
+
+\begin{table}[H]
+  \centering
+  \caption{Memory required to store an $n$-qubit state vector.}
+  \label{tab:statevector-memory}
+  \begin{tabular}{@{}ccc@{}}
+    \toprule
+    Qubits $n$ & Amplitudes $2^n$ & Memory \\
+    \midrule
+    10 & $1\,024$        & 16~KB \\
+    20 & $\approx 10^6$    & 16~MB \\
+    30 & $\approx 10^9$    & 16~GB \\
+    40 & $\approx 10^{12}$ & 16~TB \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{Partial measurement.}
+When only some of the $n$ qubits are measured, the probability of an
+outcome is the sum of the probabilities of all terms consistent with it;
+after the measurement only those terms remain, and the state is
+renormalised. For two qubits, measuring the first one gives
+\begin{equation}
+  P(\text{first qubit} = 0) = |\alpha_{00}|^2 + |\alpha_{01}|^2, \qquad
+  \ket{\psi'} = \frac{\alpha_{00}\ket{00} + \alpha_{01}\ket{01}}
+                     {\sqrt{|\alpha_{00}|^2 + |\alpha_{01}|^2}}.
+  \label{eq:partial-measurement}
+\end{equation}
+
+\begin{example}
+For $\ket{\psi} = \frac{1}{\sqrt{2}}\ket{00} + \frac12\ket{01} +
+\frac12\ket{11}$, measuring the first qubit gives
+\[
+  P(0) = \frac12 + \frac14 = \frac34, \qquad
+  \ket{\psi'} = \frac{\frac{1}{\sqrt{2}}\ket{00} + \frac12\ket{01}}{\sqrt{3/4}}
+              = \sqrt{\frac23}\,\ket{00} + \frac{1}{\sqrt{3}}\,\ket{01}.
+\]
+\end{example}
+
+\noindent This is the rule used in the analysis of Shor's algorithm, where
+one of two registers is measured and the state to which the other collapses
+is examined.
+
+\paragraph{Entanglement.}
+A state that cannot be written as a tensor product of individual qubit
+states is called \emph{entangled}. The most important example is the Bell
+state
+\begin{equation}
+  \ket{\beta_{00}} = \frac{\ket{00} + \ket{11}}{\sqrt{2}}.
+  \label{eq:bell}
+\end{equation}
+To see that it is not separable, write
+$(a\ket{0} + b\ket{1})(c\ket{0} + d\ket{1}) = ac\ket{00} + ad\ket{01} +
+bc\ket{10} + bd\ket{11}$ and compare coefficients: $ac = bd =
+\frac{1}{\sqrt{2}}$ and $ad = bc = 0$. If $ad = 0$, then either $a = 0$
+(so $ac = 0$, a contradiction) or $d = 0$ (so $bd = 0$, a contradiction).
+In general, a two-qubit state is separable if and only if
+$\alpha_{00}\alpha_{11} = \alpha_{01}\alpha_{10}$.
+
+\subsubsection*{Qubit ordering: textbook versus Qiskit}
+
+The following detail is critical for interpreting the simulation code
+correctly.
+\begin{itemize}
+  \item \textbf{Textbook notation}~\cite{nielsen2010}: in
+        $\ket{x_1 x_2 \cdots x_n}$ the leftmost qubit is the most
+        significant bit, as in \cref{eq:integer-label}.
+  \item \textbf{Qiskit notation}: the qubits are numbered
+        $q_0, q_1, \dots, q_{n-1}$, and $q_0$ is the least significant bit,
+        \begin{equation}
+          x = \sum_{i=0}^{n-1} q_i\, 2^i.
+        \end{equation}
+        When printing results, Qiskit displays the string in the order
+        $q_{n-1} \cdots q_1 q_0$, i.e.\ with $q_0$ on the right.
+\end{itemize}
+
+\begin{example}
+In a two-qubit circuit, applying $X$ only to $q_0$ gives $q_0 = 1$,
+$q_1 = 0$. Qiskit displays this as \texttt{01}, and its integer value is
+$x = 1 \cdot 2^0 + 0 \cdot 2^1 = 1$. In textbook notation, writing $q_0$
+on the left, the same state appears as $\ket{10}$.
+\end{example}
+
+\noindent In this thesis, the textbook notation is used in the mathematical
+exposition, and in the simulation chapter every result is converted to its
+integer value. Since the integer value is the same in both notations, this
+avoids any confusion.
+
+\subsubsection*{Quantum gates}
+
+\paragraph{Linearity.}
+Quantum gates are linear: they act on each term of a superposition
+separately,
+\begin{equation}
+  U\big(\alpha\ket{0} + \beta\ket{1}\big) = \alpha\, U\ket{0} + \beta\, U\ket{1}.
+\end{equation}
+Hence every gate is represented by a matrix, whose $j$-th column is the
+image of $\ket{j}$.
+
+\paragraph{Unitarity.}
+The output state of a gate must also be normalised. With the conjugate
+transpose $U^\dagger$ (transpose, then take the complex conjugate of every
+entry),
+\begin{equation}
+  \big\| U\ket{\psi} \big\|^2 = \bra{\psi} U^\dagger U \ket{\psi}
+  = \braket{\psi|\psi} \quad \forall\, \ket{\psi}
+  \quad\Longleftrightarrow\quad U^\dagger U = I.
+\end{equation}
+Matrices satisfying this condition are called \emph{unitary}. Two
+consequences follow:
+\begin{itemize}
+  \item every unitary matrix is a valid quantum gate;
+  \item every gate is invertible, $U^{-1} = U^\dagger$: information cannot
+        be erased in quantum computation. This directly determines how
+        modular arithmetic is embedded in a quantum circuit
+        (\cref{subsec:parallelism}).
+\end{itemize}
+
+\paragraph{Single-qubit gates.}
+The single-qubit gates used in this thesis are listed in
+\cref{tab:single-qubit-gates}.
+
+\begin{table}[H]
+  \centering
+  \caption{Single-qubit gates and their Qiskit commands.}
+  \label{tab:single-qubit-gates}
+  \renewcommand{\arraystretch}{1.6}
+  \begin{tabular}{@{}lccl@{}}
+    \toprule
+    Gate & Matrix & Action & Qiskit \\
+    \midrule
+    $X$ (NOT) & $\begin{pmatrix} 0 & 1 \\ 1 & 0 \end{pmatrix}$ &
+      $\ket{0} \leftrightarrow \ket{1}$ & \texttt{qc.x(q)} \\
+    $Z$ & $\begin{pmatrix} 1 & 0 \\ 0 & -1 \end{pmatrix}$ &
+      $\ket{1} \to -\ket{1}$ & \texttt{qc.z(q)} \\
+    $H$ (Hadamard) & $\frac{1}{\sqrt{2}}\begin{pmatrix} 1 & 1 \\ 1 & -1 \end{pmatrix}$ &
+      $\ket{0} \to \ket{+}$, $\ket{1} \to \ket{-}$ & \texttt{qc.h(q)} \\
+    $R_\phi$ (phase) & $\begin{pmatrix} 1 & 0 \\ 0 & e^{i\phi} \end{pmatrix}$ &
+      $\ket{1} \to e^{i\phi}\ket{1}$ & \texttt{qc.p(phi, q)} \\
+    $S = R_{\pi/2}$ & $\begin{pmatrix} 1 & 0 \\ 0 & i \end{pmatrix}$ & & \texttt{qc.s(q)} \\
+    $T = R_{\pi/4}$ & $\begin{pmatrix} 1 & 0 \\ 0 & e^{i\pi/4} \end{pmatrix}$ & & \texttt{qc.t(q)} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent The phase gates used in the QFT are also written as
+\begin{equation}
+  R_k = R_{2\pi/2^k} = \begin{pmatrix} 1 & 0 \\ 0 & e^{2\pi i/2^k} \end{pmatrix},
+  \qquad R_1 = Z, \quad R_2 = S, \quad R_3 = T.
+  \label{eq:Rk}
+\end{equation}
+
+\paragraph{Two important Hadamard formulas.}
+For a single qubit, with $x \in \{0, 1\}$,
+\begin{equation}
+  H\ket{x} = \frac{\ket{0} + (-1)^x\ket{1}}{\sqrt{2}}.
+  \label{eq:hadamard-single}
+\end{equation}
+Applied to all $n$ qubits at once (the \emph{Hadamard transform}),
+\begin{equation}
+  H^{\otimes n}\ket{0}^{\otimes n} = \frac{1}{\sqrt{2^n}}
+  \sum_{x=0}^{2^n - 1} \ket{x}.
+  \label{eq:hadamard-transform}
+\end{equation}
+Thus $n$ gates produce an equal superposition of $2^n$ integers; this is
+exactly the first step of Shor's algorithm.
+
+\paragraph{The Hadamard gate and interference.}
+Since $H^2 = I$, we have $H\ket{+} = \ket{0}$. Expanding term by term,
+\begin{equation}
+  H\ket{+} = \frac{1}{\sqrt{2}}\left(\frac{\ket{0} + \ket{1}}{\sqrt{2}}
+           + \frac{\ket{0} - \ket{1}}{\sqrt{2}}\right)
+           = \frac12\Big(\underbrace{2\ket{0}}_{\text{constructive}}
+           + \underbrace{0 \cdot \ket{1}}_{\text{destructive}}\Big)
+           = \ket{0}.
+\end{equation}
+Amplitudes with the same sign add up, while those with opposite signs
+cancel. This is called \emph{interference}, and it is the working mechanism
+of all quantum algorithms.
+
+\paragraph{Two- and three-qubit gates.}
+The \emph{controlled-NOT} (CNOT) gate flips the target if the control is
+$1$. With $\oplus$ denoting addition modulo $2$,
+\begin{equation}
+  \mathrm{CNOT}\ket{a, b} = \ket{a,\, a \oplus b}, \qquad
+  U_{\mathrm{CN}} = \begin{pmatrix}
+    1 & 0 & 0 & 0 \\ 0 & 1 & 0 & 0 \\ 0 & 0 & 0 & 1 \\ 0 & 0 & 1 & 0
+  \end{pmatrix} = \begin{pmatrix} I & 0 \\ 0 & X \end{pmatrix},
+\end{equation}
+implemented in Qiskit as \texttt{qc.cx(control, target)}.
+
+A \emph{controlled-$U$} gate applies an arbitrary unitary $U$ to the target
+qubits if the control is $1$:
+\begin{equation}
+  \ket{0}\ket{\psi} \to \ket{0}\ket{\psi}, \qquad
+  \ket{1}\ket{\psi} \to \ket{1}\,U\ket{\psi}, \qquad
+  \begin{pmatrix} I & 0 \\ 0 & U \end{pmatrix}.
+\end{equation}
+The two basic components of Shor's algorithm have this form: the
+controlled-$U_a^{2^j}$ (modular multiplication) in phase estimation, and the
+controlled-$R_k$ in the QFT.
+
+The \emph{Toffoli} (controlled-controlled-NOT) gate flips the target if both
+controls are $1$:
+\begin{equation}
+  \ket{a, b, c} \to \ket{a,\, b,\, c \oplus ab}.
+\end{equation}
+With the target $c = 0$ it computes $ab$ (AND), and with $c = 1$ it computes
+$\overline{ab}$ (NAND). Since NAND is universal for classical computation,
+every classical circuit can be converted into a reversible quantum circuit
+built from Toffoli gates. This is the theoretical guarantee that modular
+arithmetic can be carried out in a quantum circuit.
+
+\paragraph{Tensor products of gates.}
+Gates applied simultaneously to different qubits combine as
+\begin{equation}
+  (A \otimes B)\big(\ket{a} \otimes \ket{b}\big) = A\ket{a} \otimes B\ket{b}.
+\end{equation}
+For example, ``$H$ on the first qubit and nothing on the second'' is the
+matrix $H \otimes I$.
+
+\paragraph{Universality.}
+Every multi-qubit unitary operation can be built from CNOT and single-qubit
+gates~\cite[Sec.~4.5]{nielsen2010}.
+
+\subsubsection*{Circuits, matrix products and simulation}
+
+A quantum circuit is read from left to right. If $U_1$, then $U_2$, \dots,
+then $U_m$ are applied, the final state is
+\begin{equation}
+  \ket{\psi_{\text{final}}} = U_m \cdots U_2\, U_1 \ket{\psi_0},
+\end{equation}
+where, in the matrix product, the rightmost factor is applied first.
+\emph{Statevector simulation} performs exactly this product on a classical
+computer: the vector with $2^n$ entries is stored, and each gate is applied
+as a matrix--vector multiplication.
+
+\begin{example}
+\label{ex:bell-circuit}
+The circuit that produces the Bell state applies $H \otimes I$ and then
+CNOT to $\ket{00}$:
+\[
+  H \otimes I = \frac{1}{\sqrt{2}}\begin{pmatrix} I & I \\ I & -I \end{pmatrix}
+  = \frac{1}{\sqrt{2}}\begin{pmatrix}
+    1 & 0 & 1 & 0 \\ 0 & 1 & 0 & 1 \\ 1 & 0 & -1 & 0 \\ 0 & 1 & 0 & -1
+  \end{pmatrix},
+\]
+\[
+  (H \otimes I)\begin{pmatrix} 1 \\ 0 \\ 0 \\ 0 \end{pmatrix}
+  = \frac{1}{\sqrt{2}}\begin{pmatrix} 1 \\ 0 \\ 1 \\ 0 \end{pmatrix},
+  \qquad
+  U_{\mathrm{CN}}\,\frac{1}{\sqrt{2}}\begin{pmatrix} 1 \\ 0 \\ 1 \\ 0 \end{pmatrix}
+  = \frac{1}{\sqrt{2}}\begin{pmatrix} 1 \\ 0 \\ 0 \\ 1 \end{pmatrix}
+  = \ket{\beta_{00}}.
+\]
+The same circuit in Qiskit is given in \cref{lst:bell}; the
+\texttt{Statevector} class performs the same matrix--vector products as
+above.
+\end{example}
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=Python, caption={Preparing the Bell state in Qiskit.}, label={lst:bell}]
+from qiskit import QuantumCircuit
+from qiskit.quantum_info import Statevector
+
+qc = QuantumCircuit(2)
+qc.h(0)
+qc.cx(0, 1)
+print(Statevector(qc))   # [0.707, 0, 0, 0.707]
+\end{lstlisting}
+\end{minipage}
+
+\paragraph{Measurement and sampling.}
+A real quantum computer does not return amplitudes; each run (\emph{shot})
+returns a single outcome according to the Born rule. If the circuit is run
+$S$ times and outcome $x$ occurs $n_x$ times, the observed frequency
+approaches the true probability:
+\begin{equation}
+  \hat{P}(x) = \frac{n_x}{S} \approx |\alpha_x|^2, \qquad
+  \text{standard error} \approx \sqrt{\frac{P(x)\big(1 - P(x)\big)}{S}}.
+  \label{eq:shot-error}
+\end{equation}
+For example, for $P(x) = 0.25$ and $S = 1024$, the standard error is about
+$0.014$. In the simulations, both the exact probabilities from
+\texttt{Statevector} and the frequencies sampled with shots are reported,
+and the two are compared using this formula.
+
+\subsubsection*{Limits of quantum information}
+
+Two limits explain why quantum algorithms must be designed so carefully.
+\begin{enumerate}
+  \item \textbf{The measurement limit.} An $n$-qubit state carries $2^n$
+        amplitudes, but a measurement yields only $n$ bits. Most of the
+        information in the amplitudes cannot be read out directly.
+  \item \textbf{The no-cloning theorem.} There is no operation that copies
+        an unknown quantum state.
+\end{enumerate}
+
+\begin{theorem}[No-cloning]
+\label{thm:no-cloning}
+There is no unitary $U$ such that $U(\ket{\psi}\ket{0}) = \ket{\psi}\ket{\psi}$
+for every $\ket{\psi}$.
+\end{theorem}
+
+\begin{proof}
+Suppose such a $U$ exists. Then $U\ket{00} = \ket{00}$ and
+$U\ket{10} = \ket{11}$. By linearity,
+\[
+  U\big(\ket{+}\ket{0}\big) = \frac{U\ket{00} + U\ket{10}}{\sqrt{2}}
+  = \frac{\ket{00} + \ket{11}}{\sqrt{2}}
+  \neq \ket{+}\ket{+}
+  = \frac12\big(\ket{00} + \ket{01} + \ket{10} + \ket{11}\big),
+\]
+a contradiction.
+\end{proof}
+
+\noindent Because of these two limits, the information in the amplitudes
+cannot be ``copied and read one by one''. Quantum algorithms must make the
+desired answer measurable through interference; \cref{subsec:parallelism}
+shows how this is done.
+
+% ------------------------------------------------------------
+\subsection{Quantum parallelism and interference}
+\label{subsec:parallelism}
+
+\subsubsection*{Embedding classical functions in a circuit}
+
+Let $f : \{0,1\}^n \to \{0,1\}^m$ be a classical function. The map
+$\ket{x} \to \ket{f(x)}$ is in general not reversible (two different $x$
+may give the same $f(x)$), so it cannot be unitary. The solution is to keep
+the input and XOR the result into a second register:
+\begin{equation}
+  U_f \ket{x}\ket{y} = \ket{x}\ket{y \oplus f(x)}.
+  \label{eq:Uf}
+\end{equation}
+Applying it twice gives $y \oplus f(x) \oplus f(x) = y$, so $U_f$ is its own
+inverse; moreover, it permutes the basis states, and is therefore unitary.
+If the target register is initialised to $\ket{0}$, the result can be read
+directly: $U_f\ket{x}\ket{0} = \ket{x}\ket{f(x)}$. By the Toffoli result
+above, if there is an efficient classical circuit computing $f$, there is
+also a quantum circuit of similar size for $U_f$.
+
+In Shor's algorithm this function will be modular exponentiation,
+$f(x) = a^x \bmod N$. Shor's algorithm implements it in a slightly
+different form, with the modular multiplication operator
+(\cref{subsec:phase-estimation,sec:quantum-factoring}), but the logic is
+the same.
+
+\subsubsection*{Quantum parallelism}
+
+Putting the data register into superposition with $H^{\otimes n}$ and
+applying $U_f$ once gives
+\begin{equation}
+  \ket{0}^{\otimes n}\ket{0}
+  \xrightarrow{H^{\otimes n}} \frac{1}{\sqrt{2^n}} \sum_x \ket{x}\ket{0}
+  \xrightarrow{U_f} \frac{1}{\sqrt{2^n}} \sum_x \ket{x}\ket{f(x)}.
+  \label{eq:quantum-parallelism}
+\end{equation}
+With a single call to $U_f$, all $2^n$ values of $f$ have been written into
+the state. This is called \emph{quantum parallelism}.
+
+\begin{example}
+\label{ex:parallelism-7-15}
+For $f(x) = 7^x \bmod 15$ and a three-qubit data register
+($x = 0, \dots, 7$):
+\[
+  \frac{1}{\sqrt{8}}\Big(\ket{0}\ket{1} + \ket{1}\ket{7} + \ket{2}\ket{4}
+  + \ket{3}\ket{13} + \ket{4}\ket{1} + \ket{5}\ket{7} + \ket{6}\ket{4}
+  + \ket{7}\ket{13}\Big).
+\]
+The repetition of $1, 7, 4, 13$ in the second register is the period
+$r = 4$ found in \cref{ex:order-7-15}: the period is contained in this
+state.
+\end{example}
+
+\noindent This alone, however, is not enough. Measuring this state reveals
+only one of its terms at random, i.e.\ a random $x$ and its $f(x)$, which a
+classical computer can also do. Extracting a global property such as the
+period requires an interference step before measurement. The simplest
+example is Deutsch's algorithm.
+
+\subsubsection*{Phase kickback}
+
+Consider $U_f$ with the target register in the state $\ket{-}$, for
+$f : \{0,1\}^n \to \{0,1\}$:
+\begin{equation}
+  U_f \ket{x}\frac{\ket{0} - \ket{1}}{\sqrt{2}}
+  = \ket{x}\frac{\ket{f(x)} - \ket{1 \oplus f(x)}}{\sqrt{2}}.
+\end{equation}
+If $f(x) = 0$, this is $\ket{x}\frac{\ket{0} - \ket{1}}{\sqrt{2}} =
++\ket{x}\ket{-}$; if $f(x) = 1$, it is $\ket{x}\frac{\ket{1} -
+\ket{0}}{\sqrt{2}} = -\ket{x}\ket{-}$. Hence
+\begin{equation}
+  U_f \ket{x}\ket{-} = (-1)^{f(x)} \ket{x}\ket{-}.
+  \label{eq:phase-kickback}
+\end{equation}
+The target register is unchanged; the value of the function has been
+``kicked back'' as a phase in front of the data register. This happens
+because $\ket{-}$ is an eigenstate of the $X$ gate, $X\ket{-} = -\ket{-}$.
+The generalisation of this mechanism is the basis of phase estimation
+(\cref{subsec:phase-estimation}).
+
+\subsubsection*{Deutsch's algorithm}
+
+\paragraph{Problem.}
+Let $f : \{0,1\} \to \{0,1\}$ be a black box. Is $f$ \emph{constant}
+($f(0) = f(1)$) or \emph{balanced} ($f(0) \neq f(1)$)? Classically two
+queries are needed; quantum mechanically one query suffices. The circuit is
+shown in \cref{fig:deutsch}.
+
+\begin{figure}[H]
+  \centering
+  \begin{quantikz}
+    \lstick{$\ket{0}$} & \gate{H} & \gate[2]{U_f} & \gate{H} & \meter{} \\
+    \lstick{$\ket{1}$} & \gate{H} &               & \qw      & \qw
+  \end{quantikz}
+  \caption{The circuit of Deutsch's algorithm.}
+  \label{fig:deutsch}
+\end{figure}
+
+\paragraph{Step 1: Hadamard on both qubits.}
+\begin{equation}
+  \ket{0}\ket{1} \to \ket{+}\ket{-}
+  = \frac{1}{\sqrt{2}}\big(\ket{0} + \ket{1}\big)\ket{-}.
+\end{equation}
+
+\paragraph{Step 2: $U_f$ and phase kickback.}
+\begin{equation}
+  \to \frac{1}{\sqrt{2}}\Big((-1)^{f(0)}\ket{0} + (-1)^{f(1)}\ket{1}\Big)\ket{-}.
+\end{equation}
+Let $s_0 = (-1)^{f(0)}$ and $s_1 = (-1)^{f(1)}$. If $f$ is constant, the
+data qubit is $\pm\ket{+}$; if it is balanced, the data qubit is
+$\pm\ket{-}$.
+
+\paragraph{Step 3: Hadamard on the data qubit (interference).}
+\begin{equation}
+  H\,\frac{s_0\ket{0} + s_1\ket{1}}{\sqrt{2}}
+  = \frac{s_0 + s_1}{2}\ket{0} + \frac{s_0 - s_1}{2}\ket{1}.
+\end{equation}
+The resulting amplitudes are summarised in \cref{tab:deutsch}.
+
+\begin{table}[H]
+  \centering
+  \caption{Final amplitudes in Deutsch's algorithm.}
+  \label{tab:deutsch}
+  \begin{tabular}{@{}llll@{}}
+    \toprule
+    & Amplitude of $\ket{0}$ & Amplitude of $\ket{1}$ & Measurement \\
+    \midrule
+    Constant ($s_0 = s_1$)  & $\pm 1$ (constructive) & $0$ (destructive) & Always $0$ \\
+    Balanced ($s_0 = -s_1$) & $0$ (destructive) & $\pm 1$ (constructive) & Always $1$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent In a single formula, $\ket{\psi_{\text{final}}} = \pm\ket{f(0)
+\oplus f(1)}\ket{-}$. The measurement gives the correct answer with
+probability $1$, using $U_f$ only once.
+
+\begin{example}
+For $f(x) = x$, $U_f$ is exactly a CNOT. Then $s_0 = +1$, $s_1 = -1$, the
+data qubit is $\ket{-}$, and after $H$ it becomes $\ket{1}$: balanced.
+\end{example}
+
+\paragraph{The Deutsch--Jozsa generalisation.}
+For $f : \{0,1\}^n \to \{0,1\}$, the same circuit (with $H^{\otimes n}$ in
+place of $H$) again determines in a single query whether $f$ is constant or
+balanced, whereas a deterministic classical algorithm requires
+$2^{n-1} + 1$ queries in the worst case. This is the first exponential
+separation between quantum and classical computation. Since randomised
+classical algorithms can also solve this problem quickly, its practical
+importance is limited, but its structure is a precursor of Shor's
+algorithm.
+
+\subsubsection*{The common template of quantum algorithms}
+
+Deutsch's algorithm displays the skeleton of all Fourier-based quantum
+algorithms, including Shor's (\cref{tab:quantum-template}).
+
+\begin{table}[H]
+  \centering
+  \caption{The common structure of Deutsch's and Shor's algorithms.}
+  \label{tab:quantum-template}
+  \begin{tabular}{@{}P{3.1cm}P{4.1cm}P{2.6cm}P{3.6cm}@{}}
+    \toprule
+    Step & Purpose & Deutsch & Shor \\
+    \midrule
+    1. Superposition & Prepare all inputs at once & $H$ & $H^{\otimes t}$ \\
+    2. Query the function & Write the values of the function into the state
+      & $U_f$ (with phase kickback) & Controlled modular multiplications \\
+    3. Interference & Combine the values, bring out the global property
+      & $H$ & Inverse QFT \\
+    4. Measure and interpret & Read the global property
+      & $f(0) \oplus f(1)$ & $s/r$, then $r$ by continued fractions \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The main idea of this section is that quantum speed-up does not come from
+superposition alone. Superposition computes everything, but measurement
+reveals only a small part of it. The speed-up comes from combining the
+information written into the relative phases through interference, so that
+the desired global property (``is $f$ constant?'' in Deutsch's algorithm,
+``what is the period?'' in Shor's) becomes measurable.
+
+\subsection{Quantum Fourier Transform}
+\label{subsec:qft}
+% tanım, çarpım gösterimi, devre, ters QFT, Theta(n^2) maliyet,
+% periyodik durumlar üzerindeki etkisi (Ders 7)
+
+\subsection{Phase estimation}
+\label{subsec:phase-estimation}
+% özdeğerler, faz geri tepmesi, algoritma ve hata analizi (Ders 8)
+
+% ============================================================
+\section{Quantum Factoring Algorithms}
+\label{sec:quantum-factoring}
+% (hocanın 3.1'i)
+
+\subsection{Shor's algorithm}
+\label{subsec:shor}
+% (öncelikli)
+% - Klasik kısım: çarpanlara ayırmanın mertebe bulmaya indirgenmesi,
+%   Teorem 5.2 ve 5.3 (Ders 6)
+% - Kuantum kısım: mertebe bulma = faz tahmini + modüler çarpma operatörü
+%   U_a|y> = |ay mod N> (Ders 9)
+% - Sürekli kesirlerle r'nin çıkarılması (Ders 9)
+% - Algoritmanın tamamı ve karmaşıklığı
+% - Elle çözülmüş tam örnek: N = 15, a = 7
+
+\subsection{Other quantum factoring approaches}
+\label{subsec:other-quantum-factoring}
+% Regev'in algoritması ve sonraki iyileştirmeler; kuantum tavlama iddialarının
+% neden ölçeklenmediğine kısa bir not
+
+\subsection{Resource estimates for RSA-2048}
+\label{subsec:resource-estimates}
+% Gidney–Ekerå 2021 (20 milyon qubit) -> Gidney 2025 (1 milyondan az qubit)
+% (bunu Conclusion'a da taşıyabiliriz)
+
+% ============================================================
+\section{Mathematical Model of the Simulation}
+\label{sec:simulation-model}
+% (hocanın "kodun tüm matematiği" şartı için)
+% Bu son bölüm, kod ile matematik arasındaki bire bir eşleşmeyi gösterecek;
+% hocanın şartını en doğrudan karşılayan yer burası.
+
+\subsection{Register sizes}
+\label{subsec:register-sizes}
+% sayma kaydı t ve iş kaydı n için kaç qubit gerektiği ve neden
+
+\subsection{Construction of the modular multiplication gate}
+\label{subsec:modmul-gate}
+% U_a'nın matris/devre olarak nasıl kurulduğu
+
+\subsection{Statevector simulation}
+\label{subsec:statevector}
+% klasik bilgisayarda 2^n genliğin saklanması ve güncellenmesi, bellek maliyeti
+
+\subsection{Measurement and sampling}
+\label{subsec:measurement-sampling}
+% "shot" sayısı, deneysel olasılıklar ve teorik olasılıklarla karşılaştırma
+
+\subsection{Classical post-processing}
+\label{subsec:post-processing}
+% sürekli kesirler, EBOB, başarısız denemelerin tekrarlanması
