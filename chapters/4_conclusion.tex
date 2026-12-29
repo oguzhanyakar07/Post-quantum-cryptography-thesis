@@ -1,0 +1,215 @@
+\chapter{Conclusion}
+\label{ch:conclusion}
+
+This chapter discusses the results of \cref{ch:experiments}. The first three
+sections treat the three attacks in turn, together with their limitations. The
+last section combines them into a final conclusion.
+
+% ============================================================
+\section{Pollard's Rho}
+\label{sec:concl-pollard}
+
+The results of \cref{sec:exp-pollard} support the hypothesis. On a logarithmic
+scale, breaking time forms a clear straight line, which shows that the cost
+grows exponentially with key size. Each additional 8 bits multiplies the cost
+by about $2^{2} = 4$, and the 96-bit keys took about 70{,}000 times longer to
+break than the 32-bit keys.
+
+The slope fitted to the iteration count ($0.250$) matches the theoretical
+value of $1/4$. The slope fitted to time ($0.262$) is slightly higher, for
+three likely reasons. First, the cost of each iteration is not constant:
+arithmetic on larger numbers takes slightly longer, so time grows a little
+faster than the number of steps. Second, Pollard's rho is randomized, and its
+running time varies widely between keys of the same size; for example, the
+three 96-bit keys needed between about 2.1 and 11.9 million iterations. Third,
+wall-clock time is affected by background processes and interpreter overhead.
+The iteration count is therefore the more reliable measure of the algorithm's
+cost, while the time measurements show how this cost translates to a real
+machine.
+
+The absolute times depend on our hardware and on Python, so they are not exact
+predictions. A faster implementation in C or on specialized hardware would
+shift the line down by a constant factor but would not change its slope. The
+key finding is the growth rate, not the individual numbers.
+
+The experiment has two limitations. First, we measured only small keys (up to
+96 bits); the values for 512 to 2048 bits are extrapolations, not
+measurements. Second, Pollard's rho is not the strongest classical factoring
+method: for large numbers GNFS is asymptotically much faster, since its cost
+is sub-exponential.
+
+Small RSA keys therefore provide no security, since every key in the tested
+range was broken within seconds. The same experiment also shows why RSA
+remains secure in practice. Because the attack cost grows exponentially with
+key size, a modest increase in key length puts this attack far beyond any
+realistic computing budget.
+
+% ============================================================
+\section{The General Number Field Sieve}
+\label{sec:concl-gnfs}
+
+GNFS is the strongest known classical attack, and its cost is sub-exponential.
+Even so, the extrapolation in \cref{sec:gnfs} shows that a 2048-bit modulus
+would require about $10^{14}$--$10^{15}$ CPU core-years, or about $10^{12}$
+GPU-years. The GPU records of September 2026 make factoring cheaper, but they
+do not change this picture.
+
+These estimates are orders of magnitude, not precise predictions. The GNFS
+formula contains an $o(1)$ term in the exponent, and Boudot et al.\ note that
+this term makes the formula imprecise and can hide large constant
+factors~\cite{boudot2020}. Their own computations were also cheaper than
+earlier records had suggested, and the September 2026 results show that
+engineering advances continue. However, a gap of about eleven orders of
+magnitude between the current record and a 2048-bit key is far too large to be
+closed by such improvements alone.
+
+Together with the Pollard's rho experiment, this supports the conclusion that
+correctly configured RSA with a 2048-bit key is secure against all known
+classical attacks, and that its security against them can be raised further by
+increasing the key size. Both arguments, however, rest on the same premise:
+that factoring has no efficient algorithm.
+
+% ============================================================
+\section{Shor's Algorithm}
+\label{sec:concl-shor}
+
+\paragraph{The quantum part.}
+The ideal results of \cref{sec:exp-shor} confirm the first hypothesis exactly.
+All shots fell on multiples of $\frac{2^8}{4} = 64$, and the four peaks have
+equal height within statistical error. The result is exact, not just
+approximately correct, because $r = 4$ divides $2^t = 256$.
+
+\paragraph{Why a single run succeeds only half of the time.}
+Of the four outcomes, only $k = 64$ and $k = 192$ give $r = 4$. The outcome
+$k = 0$ gives the fraction $0$, which carries no information about $r$. The
+outcome $k = 128$ gives $\frac24$, which reduces to $\frac12$, so the guess
+is $r = 2$, a proper divisor of the true order; the check
+$7^2 \equiv 4 \not\equiv 1$ correctly rejects it. Only $s = 1$ and $s = 3$
+are useful, which gives the predicted probability $\frac{\varphi(4)}{4} =
+\frac12$ and matches the measured 50\%. A failed run can simply be repeated,
+and the probability of failing $m$ times in a row is $2^{-m}$.
+
+\paragraph{The choice of $a$.}
+For $a = 4$ and $a = 11$ ($r = 2$), only $s = 1$ is useful, and the expected
+rate is again $\frac12$. The measured 54\% (108 of 200) is $1.1$ standard
+deviations above 50\%, since the standard deviation over 200 runs is about
+$3.5$ percentage points. The rates are identical within each group because
+all bases were simulated with the same random seed, so they are not
+independent samples.
+
+The base $a = 14$ never succeeds, although the circuit finds its order
+$r = 2$ correctly. Since $14 \equiv -1 \pmod{15}$, the gcd step gives only
+the trivial factors $1$ and $15$. Counting also $a = 1$ (order $1$, odd), 6
+of the 8 bases coprime to 15 are usable. This fraction, $\frac34$, is above the
+general lower bound of $\frac12$ (\cref{subsec:success-probability}), so the
+third hypothesis is confirmed. A feature of such a small modulus is that 6 of
+the 13 possible bases ($3, 5, 6, 9, 10, 12$) share a factor with $15$, so a
+random choice of $a$ often reveals a factor through $\gcd(a, N)$ without any
+quantum computation. For a real RSA modulus this happens with negligible
+probability.
+
+\paragraph{The effect of noise.}
+As the fifth hypothesis predicted, the four peaks remain visible under noise.
+The control tests of \cref{subsec:exp2-control} show, however, that the period
+information behind them is lost. For $N = 15$, a histogram with the correct
+peaks, or even the correct factors, is therefore not evidence that the quantum
+part of the circuit worked.
+
+The main source of noise is the size of the compiled circuit. The device
+supports only a few native gates, and its qubits are connected only to their
+neighbors. Every multi-qubit operation must therefore be decomposed into
+single-qubit rotations and two-qubit ECR gates, and extra SWAP operations
+bring interacting qubits next to each other. Most of the 789 ECR gates come
+from the two non-trivial controlled multiplications, because the compiler
+treats each of them as an arbitrary 5-qubit unitary. When compiled separately,
+each controlled multiplication needed about 380 ECR gates and the inverse QFT
+about 90. In the full circuit, the compiler merges and cancels gates across
+the boundaries of these parts, so the total of 789 is lower than the sum of
+the separate counts. With a typical ECR error rate of about 0.8\% on this
+device, a circuit of this size cannot run without errors.
+
+The shorter circuit confirms that circuit size is decisive. With about one
+fifth of the two-qubit gates, it keeps a clear signal after the
+multiplications. This is still not enough for the complete algorithm: after
+the inverse QFT, the single correct outcome $k = 64$ is only slightly more
+frequent than the other three peaks.
+
+\paragraph{From $N = 15$ to RSA-2048.}
+The records in \cref{subsec:shor-records} show the same pattern on a larger
+scale: the algorithm is far ahead of the hardware. Our experiment shows one
+reason for this. The 12-qubit circuit fits easily on a 127-qubit device, but in
+the noise model of that device the errors of almost 800 two-qubit gates
+destroyed the period information. For $N = 15$, the limit was therefore not the
+number of qubits but the noise.
+
+\paragraph{Limitations.}
+The experiment has four limitations. The first is the construction of $U_a$.
+The operator was given to the simulator as a full $2^n \times 2^n$ permutation
+matrix. This is possible only for a tiny $N$; for a 2048-bit modulus the matrix
+would have $2^{2048}$ rows. A scalable implementation builds $U_a$ from
+reversible arithmetic circuits~\cite{beauregard2003}.
+
+The second limitation is the special case $N = 15$. Here $r = 4$ is a power of
+two, so the output is exact and six of the eight controlled operations are
+identities. For a general $N$ the peaks spread slightly, and the counting
+register needs
+$t = 2n + 1 + \left\lceil \log_2\!\left(2 + \frac{1}{2\varepsilon}\right) \right\rceil$
+qubits (\cref{eq:cf-condition}), where $n$ is the bit length of $N$. For
+$N = 15$ and $\varepsilon = \frac14$, this gives $t = 11$ instead of the $8$
+qubits used here~\cite{nielsen2010}. Demonstrations that rely on such
+simplifications have been criticized as not showing the difficulty of the
+general case~\cite{smolin2013}.
+
+The third limitation is the use of simulation instead of hardware. All results
+come from a classical simulation. The noise model uses real calibration data,
+but it is simplified and does not include all effects of real hardware, such as
+crosstalk between qubits. The calibration data are also a snapshot, whereas the
+error rates of a real device change over time. The effect of real hardware
+noise on this circuit was not measured.
+
+The fourth limitation concerns the shorter circuit. It relies on
+$15 = 2^4 - 1$ and does not generalize to other moduli. It is used only to
+study the effect of circuit size, not as a scalable construction.
+
+% ============================================================
+\section{Final Conclusion}
+\label{sec:final-conclusion}
+
+The security of RSA rests on one assumption: that factoring the public modulus
+$N$ is hard. This thesis tested the assumption with three attacks. All three
+have the same goal, to factor $N$ and compute the private exponent $d$. They
+differ in how their cost grows with the key size: exponentially for Pollard's
+rho, sub-exponentially for GNFS, and polynomially for Shor's algorithm.
+
+This difference decides whether a longer key is an effective defense. Against
+the classical attacks it is. Moving from a 1024-bit to a 2048-bit key raises the
+estimated GNFS cost by a factor of about $10^9$ (\cref{tab:gnfs-extrapolation}).
+Against Shor's algorithm it is not. With a cost of $\Oh(n^3)$, doubling the key
+length multiplies the number of gates only by about eight. A larger key
+therefore delays a quantum attacker but does not stop one.
+
+The Shor experiment shows both sides of the present situation. On an ideal
+simulator, the algorithm recovered the private key of a toy RSA system from the
+public key alone, so the attack works as the theory predicts. Under a realistic
+noise model, the same circuit lost the period even for $N = 15$. What protects
+RSA from quantum attacks today is therefore not the hardness of factoring, but
+the engineering gap between current noisy devices and a large, error-corrected
+quantum computer. RSA with a 2048-bit key is secure against the attackers of
+today, but this security is not permanent.
+
+This matters already now, because encrypted traffic recorded today could be
+decrypted by a future quantum computer (\cref{subsec:intro-pk-practice}). The
+response is post-quantum cryptography: public-key schemes that run on ordinary
+computers but are based on problems for which no efficient quantum algorithm is
+known. In 2024, NIST published the first three standards of this kind: ML-KEM
+for key establishment~\cite{fips203}, and ML-DSA~\cite{fips204} and
+SLH-DSA~\cite{fips205} for digital signatures. The first two are based on
+lattice problems and the third on hash functions. According to the NIST
+transition plan of October 2026, RSA is deprecated after 2030 and disallowed in
+NIST standards after 2035, regardless of the key size~\cite{nistir8547}.
+
+Two extensions of this work are natural. The first is to run the circuits and
+the control tests on a real quantum computer and to compare the results with
+the noise model. The second is to repeat the experiment for a modulus such as
+$N = 21$, where the order need not be a power of two, so that the peaks are no
+longer exact and the continued fraction step becomes essential.
